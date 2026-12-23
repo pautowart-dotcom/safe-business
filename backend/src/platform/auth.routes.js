@@ -120,7 +120,7 @@ router.post(
   '/register',
   requireCaptcha,
   asyncHandler(async (req, res) => {
-    const { name, email: rawEmail, password, industrySegment, niche, acceptedTerms, analyticsConsent, isFranchise, franchiseRegisteredTo, notYetOpen } = req.body;
+    const { name, email: rawEmail, password, industrySegment, niche, acceptedTerms, analyticsConsent, isFranchise, franchiseRegisteredTo, notYetOpen, readyPack } = req.body;
     const email = normEmail(rawEmail);
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Заполните имя, email и пароль' });
@@ -149,7 +149,8 @@ router.post(
     // обязательна, чтобы онбординг и термины ("Мастер"/"Сотрудник",
     // ui/roleLabels.js) были правильными с первой секунды, а не только
     // после отдельного прохождения теста безопасности.
-    if (!niche || !SIGNUP_NICHE_KEYS.includes(niche)) {
+    // Вход без теста спрашивает нишу следующим экраном, не на регистрации.
+    if (!readyPack && (!niche || !SIGNUP_NICHE_KEYS.includes(niche))) {
       return res.status(400).json({ error: 'Выберите, чем занимается ваш бизнес' });
     }
     // Название компании убрано из формы регистрации (17.08.2026) — лишнее
@@ -195,10 +196,10 @@ router.post(
       const companyResult = await client.query(
         // opening_status (16.10.2026) — «ещё не открылись» на регистрации:
         // главная ведёт по чек-листу открытия ниши (opening.routes.js).
-        `INSERT INTO companies (name, industry_segment, signup_niche, created_by_user_id, trial_ends_at, ai_advisor_subscription_price_rub, is_franchise, franchise_registered_to, opening_status)
-         VALUES ($1, $2, $3, $4, now() + interval '30 days', $5, $6, $7, $8)
+        `INSERT INTO companies (name, industry_segment, signup_niche, created_by_user_id, trial_ends_at, ai_advisor_subscription_price_rub, is_franchise, franchise_registered_to, opening_status, ready_pack)
+         VALUES ($1, $2, $3, $4, CASE WHEN $9 THEN now() - interval '1 second' ELSE now() + interval '30 days' END, $5, $6, $7, $8, $9)
          RETURNING id, name`,
-        [companyName, industrySegment || null, niche, user.id, isNewCohortNow() ? 490 : 990, !!isFranchise, isFranchise ? (franchiseRegisteredTo || null) : null, notYetOpen === true ? 'preparing' : 'open']
+        [companyName, industrySegment || null, readyPack ? null : niche, user.id, isNewCohortNow() ? 490 : 990, !!isFranchise, isFranchise ? (franchiseRegisteredTo || null) : null, notYetOpen === true ? 'preparing' : 'open', !!readyPack]
       );
       company = companyResult.rows[0];
 
@@ -238,7 +239,7 @@ router.post(
       // теста, чтобы ЛК выглядел подстроенным под нишу. Вне транзакции
       // выше (own pool.query) и после COMMIT — иначе строки company_modules
       // из цикла studioOsBundleKeys() ещё не видны за пределами транзакции.
-      await ensureNicheModules(company.id, [niche]);
+      if (niche) await ensureNicheModules(company.id, [niche]);
 
       await logEvent({
         companyId: company.id,

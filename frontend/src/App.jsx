@@ -50,6 +50,7 @@ import PublicLeadForm from './pages/PublicLeadForm.jsx';
 import PublicAuditForm from './pages/PublicAuditForm.jsx';
 import YandexCardAudit from './pages/YandexCardAudit.jsx';
 import Partner from './pages/Partner.jsx';
+import ReadyPack from './pages/ReadyPack.jsx';
 
 export default function App() {
   return (
@@ -66,6 +67,8 @@ export default function App() {
           PrivateRoute/Layout, своя авторизация (гостевой JWT в замыкании
           страницы, не в общем localStorage), см. AnonymousAudit.jsx. */}
       <Route path="/audit" element={<AnonymousAudit />} />
+      {/* Готовое заключение без теста (23.12.2026) — свой экран, без меню кабинета. */}
+      <Route path="/gotovoe" element={<ReadyPack />} />
       <Route path="/notice-audit" element={<NoticeAudit />} />
       {/* Публичная форма приёма заявок (20.08.2026) — вне PrivateRoute/Layout,
           та же логика, что у /audit выше, см. PublicLeadForm.jsx. */}

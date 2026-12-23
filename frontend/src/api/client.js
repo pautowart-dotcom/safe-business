@@ -45,7 +45,10 @@ api.interceptors.response.use(
     // Бесплатный период закончился (backend/core/middleware/tenancy.js) —
     // тот же guard от параллельных запросов, что и для 401 выше.
     if (error.response?.status === 402 && error.response?.data?.requiresSubscription) {
-      if (window.location.pathname !== '/lk/subscription' && !window.__redirectingToSubscription) {
+      const path = window.location.pathname;
+      // Вход без теста живёт на /lk/gotovoe: закрытый кабинет не должен
+      // уводить человека на экран подписки посреди списка.
+      if (path !== '/lk/subscription' && path !== '/lk/gotovoe' && !window.__redirectingToSubscription) {
         window.__redirectingToSubscription = true;
         window.location.href = '/lk/subscription';
       }

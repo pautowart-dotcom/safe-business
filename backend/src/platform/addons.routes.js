@@ -117,9 +117,11 @@ router.post(
     // returnTo=s1_episode — витрина закрытия ситуаций (10.11.2026), без подписки.
     const returnUrl = isGuest
       ? `${process.env.FRONTEND_URL}/audit?payment=done`
-      : req.body?.returnTo === 's1_episode'
-        ? `${process.env.FRONTEND_URL}/cases?b=s1&phase=episode&addonPayment=done`
-        : `${process.env.FRONTEND_URL}/security?addonPayment=done`;
+      : req.body?.returnTo === 'ready_pack'
+        ? `${process.env.FRONTEND_URL}/gotovoe?payment=done`
+        : req.body?.returnTo === 's1_episode'
+          ? `${process.env.FRONTEND_URL}/cases?b=s1&phase=episode&addonPayment=done`
+          : `${process.env.FRONTEND_URL}/security?addonPayment=done`;
 
     if (isGuest) {
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';

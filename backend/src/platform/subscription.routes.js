@@ -307,7 +307,9 @@ router.post(
       description: promoResult
         ? `Разовая покупка отчёта «Безопасный бизнес» — ${company.name} (промокод ${promoResult.promo.code})`
         : `Разовая покупка отчёта «Безопасный бизнес» — ${company.name}`,
-      returnUrl: `${process.env.FRONTEND_URL}/audit?payment=done`,
+      returnUrl: req.body?.returnTo === 'ready_pack'
+        ? `${process.env.FRONTEND_URL}/gotovoe?payment=done`
+        : `${process.env.FRONTEND_URL}/audit?payment=done`,
       savePaymentMethod: false,
       reportId,
       receiptEmail,

@@ -467,9 +467,111 @@ function buildDocDefinition(report) {
   };
 }
 
+// Общее заключение без теста (23.12.2026): перечень ниши, без индекса,
+// зоны и фразы «найдено N нарушений». Это не проверка конкретной точки.
+function buildGeneralDocDefinition(report) {
+  const { titlePage, items, mandatoryDocuments, attentionZones, authorities, disclaimer } = report;
+  const content = [
+    { text: 'БЕЗОПАСНЫЙ БИЗНЕС', fontSize: 11, bold: true, color: '#888888', characterSpacing: 2, margin: [0, 40, 0, 0] },
+    { text: 'Общее заключение по нише', fontSize: 24, bold: true, margin: [0, 10, 0, 4] },
+    { text: [titlePage.niche, titlePage.legalForm].filter(Boolean).join(' · '), fontSize: 13, color: '#555555', margin: [0, 0, 0, 2] },
+    titlePage.companyName ? { text: `Подготовлено для: ${titlePage.companyName}`, fontSize: 11, color: '#555555' } : null,
+    { text: `№ ${titlePage.reportNumber} от ${titlePage.generatedAt.toLocaleDateString('ru-RU')}`, fontSize: 9, color: '#999999', margin: [0, 2, 0, 24] },
+    {
+      table: {
+        widths: ['*'],
+        body: [[{
+          border: [false, false, false, false],
+          stack: [
+            { text: 'Что это за документ', bold: true, fontSize: 13, margin: [0, 0, 0, 8] },
+            { text: 'Это общий разбор требований для выбранных услуг и оформления. Он не составлен по ответам о вашей точке и не говорит, чего именно у вас нет. Процент соответствия здесь не считается.', fontSize: 11, lineHeight: 1.3 },
+          ],
+        }]],
+      },
+      layout: { fillColor: () => '#F4F6F8', paddingLeft: () => 16, paddingRight: () => 14, paddingTop: () => 14, paddingBottom: () => 14 },
+    },
+    { text: `В перечне ${items.length} ${pluralItems(items.length)}. По каждому пункту — зачем он нужен, на что опирается и что обычно делают.`, fontSize: 10, color: '#555555', margin: [0, 16, 0, 0] },
+    { text: 'Заключение носит информационный характер и не является юридическим заключением.', fontSize: 8.5, italics: true, color: '#999999', margin: [0, 8, 0, 0] },
+
+    sectionHeader(1, 'Что обычно нужно оформить'),
+    ...items.map((v, i) => violationBlock(v, i)),
+
+    sectionHeader(2, 'Обязательные документы'),
+    ...(mandatoryDocuments || []).map((section) => ({
+      margin: [0, 0, 0, 14],
+      stack: [
+        { text: section.title, bold: true, margin: [0, 0, 0, 6], fontSize: 11 },
+        { ul: section.items, fontSize: 10 },
+      ],
+    })),
+
+    sectionHeader(3, 'Дополнительные зоны внимания'),
+    { text: 'Ниже — направления, которые тоже стоит проверить отдельно. Это общий список, не результат осмотра вашей точки.', fontSize: 10, color: '#666666', margin: [0, 0, 0, 14] },
+    ...(attentionZones || []).map((zone) => ({
+      margin: [0, 0, 0, 12],
+      table: {
+        widths: ['*'],
+        body: [[{
+          border: [false, false, false, false],
+          stack: [
+            { text: zone.title, bold: true, fontSize: 11 },
+            { text: zone.issue, fontSize: 10, margin: [0, 4, 0, 4] },
+            { text: [{ text: 'Что проверить: ', color: '#888888' }, { text: zone.checkWhat }], fontSize: 10, margin: [0, 0, 0, 4] },
+            { text: `Нормативная база: ${zone.normBase}`, fontSize: 9, italics: true, color: '#999999' },
+          ],
+        }]],
+      },
+      layout: { fillColor: () => '#FAFAFA', paddingLeft: () => 12, paddingRight: () => 10, paddingTop: () => 10, paddingBottom: () => 10 },
+    })),
+
+    sectionHeader(4, 'Какие органы могут проверять бизнес'),
+    ...(authorities || []).map((a) => ({
+      margin: [0, 0, 0, 12],
+      stack: [
+        { text: a.name, bold: true, fontSize: 11 },
+        { text: [{ text: 'Что проверяет: ', color: '#888888' }, { text: a.checks }], fontSize: 10, margin: [0, 4, 0, 2] },
+        { text: [{ text: 'Что обычно запрашивает: ', color: '#888888' }, { text: a.requests }], fontSize: 10 },
+      ],
+    })),
+
+    { text: 'Дисклеймер', bold: true, fontSize: 10, color: '#999999', margin: [0, 20, 0, 6] },
+    { text: disclaimer, fontSize: 8, color: '#999999' },
+  ].filter(Boolean);
+
+  return {
+    content,
+    defaultStyle: { font: 'DejaVuSans', fontSize: 10 },
+    styles: {
+      brand: { fontSize: 26, bold: true },
+      sectionTitle: { fontSize: 18, bold: true },
+      sectionHeader: { fontSize: 16, bold: true },
+      subheader: { fontSize: 12, bold: true },
+    },
+    pageMargins: [40, 40, 40, 56],
+    watermark: {
+      text: titlePage.companyName ? `${titlePage.companyName} · № ${titlePage.reportNumber}` : `Заключение № ${titlePage.reportNumber}`,
+      font: 'DejaVuSans',
+      color: '#888888',
+      opacity: 0.08,
+      bold: true,
+    },
+    footer: (currentPage, pageCount) => ({
+      margin: [40, 12, 40, 0],
+      columns: [
+        {
+          text: [`«Безопасный бизнес» · Заключение ${titlePage.reportNumber}`, titlePage.companyName ? ` · для ${titlePage.companyName}` : ''].join(''),
+          fontSize: 7,
+          color: '#AAAAAA',
+        },
+        { text: `${currentPage} / ${pageCount}`, fontSize: 7, color: '#AAAAAA', alignment: 'right' },
+      ],
+    }),
+  };
+}
+
 function renderPdf(report) {
   const printer = new PdfPrinter(FONTS);
-  const doc = printer.createPdfKitDocument(buildDocDefinition(report));
+  const doc = printer.createPdfKitDocument(report.general ? buildGeneralDocDefinition(report) : buildDocDefinition(report));
 
   return new Promise((resolve, reject) => {
     const chunks = [];

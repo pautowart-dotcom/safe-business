@@ -9,8 +9,9 @@ const repository = require('./content/repository');
 const { mergeDocumentSections, mergeAttentionZones } = require('./content/mergeSections');
 const { loadProfile } = require('./profile');
 const { computeSecurityStatus } = require('./status');
-const { buildReport } = require('./report/build');
+const { buildReport, LEGAL_FORM_LABELS } = require('./report/build');
 const { renderPdf } = require('./report/pdf');
+const { generalReportInputs } = require('../../platform/ready-pack.routes');
 const { buildRoadmap, NICHE_LABELS } = require('../roadmap/content/buildRoadmap');
 const { renderRoadmapPdf } = require('../../platform/roadmapPdf');
 
@@ -47,7 +48,50 @@ async function loadReportInputs(companyId, profile) {
 // Вынесено в функцию (19.08.2026) — нужна не только обработчику скачивания
 // ниже, но и вебхуку разовой оплаты анонимного аудита (subscription.routes.js),
 // который отправляет PDF вложением на почту гостя вместо отдачи по HTTP.
+async function buildGeneralReportPdfBuffer(companyId, reportRow) {
+  const inputs = await generalReportInputs(companyId);
+  if (!inputs) {
+    const err = new Error('Сначала ответьте на короткий опрос');
+    err.status = 409;
+    throw err;
+  }
+  const { rows: companyRows } = await pool.query('SELECT name FROM companies WHERE id = $1', [companyId]);
+  const nicheLabels = [];
+  for (const niche of inputs.niches) {
+    const nicheContent = await repository.getNiche(inputs.profile.segment || 'beauty', niche);
+    nicheLabels.push(nicheContent ? nicheContent.label : niche);
+  }
+  const companyName = companyRows[0]?.name || null;
+  return renderPdf({
+    general: true,
+    titlePage: {
+      niche: nicheLabels.length > 0 ? nicheLabels.join(' + ') : '—',
+      legalForm: LEGAL_FORM_LABELS[inputs.profile.legalForm],
+      generatedAt: new Date(),
+      reportNumber: reportRow.report_number,
+      companyName: companyName && companyName !== 'Моя компания' ? companyName : null,
+    },
+    items: inputs.items,
+    mandatoryDocuments: inputs.mandatoryDocuments,
+    attentionZones: inputs.attentionZones,
+    authorities: [
+      { name: 'Роспотребнадзор', checks: 'Санитарные нормы, защиту прав потребителей, персональные данные клиентов.', requests: 'Журналы стерилизации/уборки, ППК, сертификаты на материалы, согласия клиентов.' },
+      { name: 'Роскомнадзор', checks: 'Обработку персональных данных.', requests: 'Уведомление оператора ПД, политику конфиденциальности, согласия на обработку ПД.' },
+      { name: 'Государственная инспекция труда', checks: 'Оформление сотрудников и охрану труда.', requests: 'Трудовые договоры, СОУТ, журналы инструктажа, медкнижки сотрудников.' },
+      { name: 'МЧС', checks: 'Пожарную безопасность помещения.', requests: 'План эвакуации, акты проверки огнетушителей, документы на пожарную сигнализацию.' },
+      { name: 'ФНС', checks: 'Кассовую и налоговую дисциплину.', requests: 'Чеки, документы по расчётам с клиентами и подрядчиками.' },
+    ],
+    disclaimer:
+      'Настоящий документ носит исключительно информационный характер и не является юридической консультацией либо официальным заключением. ' +
+      'Это общий перечень требований для выбранной ниши и оформления, а не проверка конкретной точки. ' +
+      'Перечень не является исчерпывающим для каждой конкретной ситуации, региона или формы собственности. ' +
+      'Оценка штрафов носит ориентировочный характер. ' +
+      'Сервис «Безопасный Бизнес» не несёт ответственности за решения, принятые на основании данного документа.',
+  });
+}
+
 async function buildReportPdfBuffer(companyId, reportRow) {
+  if (reportRow.kind === 'general') return buildGeneralReportPdfBuffer(companyId, reportRow);
   const profile = await loadProfile(companyId);
   const { status, mandatoryDocuments, attentionZones } = await loadReportInputs(companyId, profile);
   // «Подготовлено для: …» на обложке; гостевое «Моя компания» build.js не печатает.
@@ -174,7 +218,13 @@ router.get(
       });
     }
 
-    const pdfBuffer = await buildReportPdfBuffer(req.tenant.companyId, reportRow);
+    let pdfBuffer;
+    try {
+      pdfBuffer = await buildReportPdfBuffer(req.tenant.companyId, reportRow);
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
     // Факт и время скачивания (21.08.2026) — для решений по возвратам
     // (оферта §3.4(в): скачанный PDF = услуга за период оказана), видно в
     // /office/companies/:id. first_downloaded_at ставится только один раз

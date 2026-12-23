@@ -10,7 +10,7 @@ import SplashScreen from './SplashScreen.jsx';
 // /visits с выключенным модулем не показывал пустой экран/403 от API, а
 // сразу уводил на главную — так же, как если бы пункта меню вовсе не было.
 export function PrivateRoute({ children, managementOnly = false, ownerOnly = false, requireModule = null }) {
-  const { user, currentCompany, loading, isManagement, isOwner, hasModule } = useAuth();
+  const { user, currentCompany, loading, isManagement, isOwner, hasModule, accessLevel } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -32,6 +32,11 @@ export function PrivateRoute({ children, managementOnly = false, ownerOnly = fal
   }
   if (requireModule && !hasModule(requireModule)) {
     return <Navigate to="/" replace />;
+  }
+  // Вход без теста: кабинет ещё закрыт, человек остаётся на своём экране.
+  // Подписку показываем отдельно — её он может оформить сам.
+  if (accessLevel === 'ready' && location.pathname !== '/subscription') {
+    return <Navigate to="/gotovoe" replace />;
   }
   return children;
 }

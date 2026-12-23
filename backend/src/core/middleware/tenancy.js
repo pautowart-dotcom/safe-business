@@ -37,6 +37,24 @@ function isExempt(req) {
   return EXEMPT_PATH_PREFIXES.some((p) => req.originalUrl.startsWith(p));
 }
 
+// Вход без теста (23.12.2026): кабинет закрыт, но список, оплата, купленное
+// заключение и документы должны открываться. Остальные разделы не отдаём.
+const READY_PACK_PREFIXES = [
+  '/api/platform/companies/current',
+  '/api/platform/subscription',
+  '/api/platform/addons',
+  '/api/platform/modules',
+  '/api/platform/ready-pack',
+  '/api/platform/support',
+  '/api/modules/document-templates',
+  '/api/modules/security/reports',
+  '/api/modules/security/instructions',
+];
+
+function isReadyPackPath(req) {
+  return READY_PACK_PREFIXES.some((p) => req.originalUrl.startsWith(p));
+}
+
 // Требует, чтобы requireAuth уже отработал и заполнил req.authSession.
 const requireTenant = asyncHandler(async (req, res, next) => {
   if (!req.authSession || req.authSession.session !== 'company') {
@@ -84,7 +102,15 @@ const requireTenant = asyncHandler(async (req, res, next) => {
     // Открыто, пока идёт пробный период, подписка или подарочный доступ.
     const level = await freeTier.accessLevel(req.tenant.companyId);
     req.accessLevel = level;
-    if (level === 'locked') {
+    if (level === 'locked' || level === 'ready') {
+      const { rows: packRows } = await pool.query(
+        'SELECT ready_pack FROM companies WHERE id = $1',
+        [req.tenant.companyId]
+      );
+      if (packRows[0]?.ready_pack && isReadyPackPath(req)) {
+        req.accessLevel = 'ready';
+        return next();
+      }
       return res.status(402).json({
         error: 'Пробный период закончился. Оформите подписку, чтобы продолжить.',
         requiresSubscription: true,

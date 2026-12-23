@@ -46,6 +46,7 @@ const telegramWebhookRoutes = require('./telegram-webhook.routes');
 const outsideWatchRoutes = require('./outside-watch.routes');
 const partnerRoutes = require('./partner.routes');
 const adminPartnerRoutes = require('./admin-partners.routes');
+const readyPackRoutes = require('./ready-pack.routes');
 
 const platformRouter = express.Router();
 platformRouter.use('/companies', companiesRoutes);
@@ -93,6 +94,7 @@ platformRouter.use('/telegram-webhook', telegramWebhookRoutes);
 platformRouter.use('/outside-watch', outsideWatchRoutes);
 platformRouter.use('/partner', partnerRoutes);
 platformRouter.use('/admin/partners', adminPartnerRoutes);
+platformRouter.use('/ready-pack', readyPackRoutes);
 
 // Переключатели вида кабинета (26.10.2026). securityPath — «Безопасность»
 // как путь из 4 этапов (Узнать → Исправить → Держать → Быть готовым, план

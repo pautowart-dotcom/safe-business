@@ -64,7 +64,7 @@ function isFreePath(url) {
 
 async function companyRow(companyId) {
   const { rows } = await pool.query(
-    'SELECT subscription_status, trial_ends_at, created_at, is_test FROM companies WHERE id = $1',
+    'SELECT subscription_status, trial_ends_at, created_at, is_test, ready_pack FROM companies WHERE id = $1',
     [companyId]
   );
   return rows[0] || null;
@@ -79,6 +79,7 @@ function trialExpired(row) {
 }
 
 // 'full' — идёт пробный период, подписка или подарочный доступ.
+// 'ready' — вход без теста: открыт только список и купленное, кабинет закрыт.
 // 'locked' — кабинет закрыт. 'free' больше не возвращается.
 async function accessLevel(companyId) {
   const row = await companyRow(companyId);
@@ -86,6 +87,7 @@ async function accessLevel(companyId) {
   if (await isSubscriptionActive(companyId)) return 'full';
   if (row.subscription_status === 'trial' && !trialExpired(row)) return 'full';
   if (row.created_at < HARD_TRIAL_CUTOFF && row.subscription_status === 'trial') return 'full';
+  if (row.ready_pack) return 'ready';
   return 'locked';
 }
 
