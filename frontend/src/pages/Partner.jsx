@@ -52,7 +52,7 @@ export default function Partner() {
     setCopied(ok ? label : '');
   }
 
-  const link = data?.code ? `${window.location.origin}/?ref=${data.code}` : '';
+  const link = data?.code ? `${window.location.origin}/lk/gotovoe?ref=${data.code}` : '';
 
   return (
     <div>

@@ -1,5 +1,6 @@
-// Вход без теста (23.12.2026): регистрация, короткий опрос, список ниши,
-// общее заключение за ту же цену, что персональное. Кабинет на этом входе
+// Вход без теста (23.12.2026): короткий опрос и общий список открыты без
+// аккаунта. Регистрация нужна, чтобы сохранить ответы, оплатить и скачать.
+// Общее заключение за ту же цену, что персональное. Кабинет на этом входе
 // не открывается, пока человек не купит заключение/документы (месяц в подарок)
 // или подписку. Закрытых разделов на экране нет — их просто не показываем.
 
@@ -20,7 +21,6 @@ const { ensureNicheModules } = require('../modules/security/nicheModules');
 const { SEGMENTS } = require('../modules/security/content/segments');
 
 const router = express.Router();
-router.use(requireAuth, requireTenant, requireRole('owner'));
 
 const REPORT_PRICE_RUB = 1990;
 
@@ -145,6 +145,58 @@ async function prices(companyId) {
   };
 }
 
+function publicPrices() {
+  const docs = priceForCompany('document_templates', { inNetwork: false });
+  return {
+    reportRub: REPORT_PRICE_RUB,
+    documentsRub: docs.priceRub,
+    bundleRub: REPORT_BUNDLE_PRICE_RUB,
+    documentsLabel: getAddon('document_templates').label,
+  };
+}
+
+function readSurvey(body) {
+  const niches = [...new Set((body?.niches || []).filter((n) => BEAUTY_KEYS.has(n)))];
+  const legalForm = body?.legalForm;
+  const hasEmployees = !!body?.hasEmployees;
+  if (niches.length === 0) return { error: 'Выберите хотя бы одну услугу' };
+  if (!['self_employed', 'ip', 'ooo'].includes(legalForm)) return { error: 'Выберите оформление' };
+  return { niches, legalForm, hasEmployees };
+}
+
+// Список без аккаунта: только название и описание. Штраф, норма и шаги
+// сюда не попадают — они открываются после оплаты.
+router.get(
+  '/public',
+  asyncHandler(async (req, res) => {
+    res.json({ niches: beautyOptions(), prices: publicPrices() });
+  })
+);
+
+router.post(
+  '/public/list',
+  asyncHandler(async (req, res) => {
+    const survey = readSurvey(req.body);
+    if (survey.error) return res.status(400).json({ error: survey.error });
+    const items = await catalog(survey.niches, survey.hasEmployees);
+    res.json({
+      niches: beautyOptions(),
+      selected: survey.niches,
+      legalForm: survey.legalForm,
+      hasEmployees: survey.hasEmployees,
+      surveyDone: true,
+      groups: grouped(items, false),
+      itemCount: items.length,
+      conclusionOpen: false,
+      documentsPurchased: false,
+      cabinetOpen: false,
+      prices: publicPrices(),
+    });
+  })
+);
+
+router.use(requireAuth, requireTenant, requireRole('owner'));
+
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -182,13 +234,9 @@ router.get(
 router.post(
   '/survey',
   asyncHandler(async (req, res) => {
-    const niches = [...new Set((req.body?.niches || []).filter((n) => BEAUTY_KEYS.has(n)))];
-    const legalForm = req.body?.legalForm;
-    const hasEmployees = !!req.body?.hasEmployees;
-    if (niches.length === 0) return res.status(400).json({ error: 'Выберите хотя бы одну услугу' });
-    if (!['self_employed', 'ip', 'ooo'].includes(legalForm)) {
-      return res.status(400).json({ error: 'Выберите оформление' });
-    }
+    const survey = readSurvey(req.body);
+    if (survey.error) return res.status(400).json({ error: survey.error });
+    const { niches, legalForm, hasEmployees } = survey;
     const workModel = hasEmployees ? 'employees' : 'alone';
     const client = await pool.connect();
     try {

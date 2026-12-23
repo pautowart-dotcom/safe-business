@@ -14,6 +14,28 @@ const LEGAL = [
   ['ooo', 'ООО'],
 ];
 
+const SURVEY_KEY = 'bb_ready_pack_survey';
+
+function readSavedSurvey() {
+  try {
+    const raw = sessionStorage.getItem(SURVEY_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!Array.isArray(saved?.niches) || saved.niches.length === 0) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedSurvey(survey) {
+  try {
+    sessionStorage.setItem(SURVEY_KEY, JSON.stringify(survey));
+  } catch {
+    // Список уже на экране: без sessionStorage ответы просто не перенесутся после входа.
+  }
+}
+
 function rub(n) {
   return `${Number(n).toLocaleString('ru-RU')} ₽`;
 }
@@ -62,6 +84,8 @@ export default function ReadyPack() {
   const [busy, setBusy] = useState(false);
 
   const [pack, setPack] = useState(null);
+  const [guestPack, setGuestPack] = useState(null);
+  const [needAuth, setNeedAuth] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [niches, setNiches] = useState([]);
   const [legalForm, setLegalForm] = useState('ip');
@@ -89,13 +113,47 @@ export default function ReadyPack() {
   }
 
   useEffect(() => {
+    if (signedIn) return undefined;
+    let stop = false;
+    const saved = readSavedSurvey();
+    async function loadGuest() {
+      try {
+        const { data } = await api.get('/platform/ready-pack/public');
+        if (stop) return;
+        if (saved) {
+          setNiches(saved.niches);
+          if (saved.legalForm) setLegalForm(saved.legalForm);
+          setHasEmployees(!!saved.hasEmployees);
+          const listed = await api.post('/platform/ready-pack/public/list', saved);
+          if (!stop) setGuestPack(listed.data);
+        } else {
+          setGuestPack({ niches: data.niches, prices: data.prices, surveyDone: false });
+        }
+        setLoadError('');
+      } catch (err) {
+        if (!stop) setLoadError(err.response?.data?.error || 'Не удалось загрузить список');
+      }
+    }
+    loadGuest();
+    return () => { stop = true; };
+  }, [signedIn]);
+
+  useEffect(() => {
     if (!signedIn) return undefined;
     let stop = false;
     let tries = 0;
     async function tick() {
       try {
-        const data = await loadPack();
+        let data = await loadPack();
+        const saved = readSavedSurvey();
+        if (saved && !data.surveyDone) {
+          await api.post('/platform/ready-pack/survey', saved);
+          await refreshNiches();
+          data = await loadPack();
+        }
+        if (saved) sessionStorage.removeItem(SURVEY_KEY);
         if (stop) return;
+        setNeedAuth(false);
         setLoadError('');
         if (paidReturn && !data.conclusionOpen && !data.documentsPurchased && tries < 8) {
           tries += 1;
@@ -179,8 +237,15 @@ export default function ReadyPack() {
     e.preventDefault();
     setLoadError('');
     setBusy(true);
+    const survey = { niches, legalForm, hasEmployees };
     try {
-      await api.post('/platform/ready-pack/survey', { niches, legalForm, hasEmployees });
+      if (!signedIn) {
+        const { data } = await api.post('/platform/ready-pack/public/list', survey);
+        writeSavedSurvey(survey);
+        setGuestPack(data);
+        return;
+      }
+      await api.post('/platform/ready-pack/survey', survey);
       await refreshNiches();
       await loadPack();
     } catch (err) {
@@ -283,12 +348,12 @@ export default function ReadyPack() {
     );
   }
 
-  if (!signedIn) {
+  if (!signedIn && needAuth) {
     return (
       <AuthShell>
-        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Готовый список для вашего бизнеса</div>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Чтобы открыть заключение</div>
         <div style={{ fontSize: 14, color: C.secondary, lineHeight: 1.45, marginBottom: 18 }}>
-          Без теста. Сначала короткий опрос — какие услуги и как оформлены. Список откроется здесь же, в этом аккаунте.
+          Список уже можно смотреть. Аккаунт нужен, чтобы оплатить и скачать файлы. Ответы опроса сохранятся в этом аккаунте.
         </div>
         {authError && <div className="alert alert-error">{authError}</div>}
         {mode === 'register' ? (
@@ -313,7 +378,87 @@ export default function ReadyPack() {
             </button>
           </form>
         )}
+        <button type="button" onClick={() => { setNeedAuth(false); setAuthError(''); }} style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', color: C.subtle, fontSize: 13, marginTop: 14 }}>
+          Вернуться к списку
+        </button>
       </AuthShell>
+    );
+  }
+
+  if (!signedIn) {
+    if (!guestPack && !loadError) {
+      return <Shell wide><div style={{ color: C.secondary, fontSize: 14 }}>Загрузка…</div></Shell>;
+    }
+    return (
+      <Shell wide>
+        {loadError && <div className="alert alert-error">{loadError}</div>}
+        {guestPack && !guestPack.surveyDone && (
+          <form onSubmit={submitSurvey}>
+            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>Какие услуги и как оформлены</div>
+            <div style={{ fontSize: 14, color: C.secondary, lineHeight: 1.45, marginBottom: 16 }}>
+              Это не проверка точки. По ответам соберём общий список того, что обычно нужно таким услугам. Регистрация для этого не нужна.
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: C.secondary, marginBottom: 8 }}>Услуги</div>
+            {(guestPack.niches || []).map((n) => {
+              const on = niches.includes(n.key);
+              return (
+                <label key={n.key} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 8, fontSize: 14, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => setNiches((prev) => (on ? prev.filter((k) => k !== n.key) : [...prev, n.key]))}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>{n.label}</span>
+                </label>
+              );
+            })}
+            <Field label="Оформление">
+              <Select value={legalForm} onChange={(e) => setLegalForm(e.target.value)}>
+                {LEGAL.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
+            </Field>
+            <Field label="Сотрудники">
+              <Select value={hasEmployees ? 'yes' : 'no'} onChange={(e) => setHasEmployees(e.target.value === 'yes')}>
+                <option value="no">Работаю один</option>
+                <option value="yes">Есть сотрудники</option>
+              </Select>
+            </Field>
+            <Btn type="submit" disabled={busy || niches.length === 0}>{busy ? 'Секунду…' : 'Показать список'}</Btn>
+          </form>
+        )}
+        {guestPack?.surveyDone && (
+          <>
+            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>Что обычно нужно оформить</div>
+            <div style={{ fontSize: 14, color: C.secondary, lineHeight: 1.45, marginBottom: 16 }}>
+              Общий список по выбранным услугам. Это не проверка вашей точки и не персональный разбор. Подробности, штрафы и шаги — в заключении.
+            </div>
+            {(guestPack.groups || []).map((g) => (
+              <div key={g.title} style={{ marginBottom: 18 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.secondary, marginBottom: 8 }}>{g.title}</div>
+                {g.items.map((item) => (
+                  <div key={item.title} style={{ padding: '12px 0', borderTop: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{item.title}</div>
+                    {item.note && <div style={{ fontSize: 12, color: C.subtle, marginTop: 2 }}>{item.note}</div>}
+                    <div style={{ fontSize: 13, color: C.secondary, lineHeight: 1.45, marginTop: 4 }}>{item.description}</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div style={{ marginTop: 8, marginBottom: 20 }}>
+              <Btn onClick={() => setNeedAuth(true)} style={{ marginBottom: 8 }}>
+                {`Открыть заключение — ${rub(guestPack.prices?.reportRub)}`}
+              </Btn>
+              <Btn variant="secondary" onClick={() => setNeedAuth(true)} style={{ marginBottom: 8 }}>
+                {`Заключение и документы — ${rub(guestPack.prices?.bundleRub)}`}
+              </Btn>
+              <Btn variant="secondary" onClick={() => setNeedAuth(true)}>
+                {`Только документы — ${rub(guestPack.prices?.documentsRub)}`}
+              </Btn>
+            </div>
+          </>
+        )}
+      </Shell>
     );
   }
 
